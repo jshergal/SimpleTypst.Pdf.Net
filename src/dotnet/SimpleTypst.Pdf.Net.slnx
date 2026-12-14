@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SimpleTypst.Pdf/SimpleTypst.Pdf.csproj" />
+  <Project Path="SimpleTypst.Pdf.Tests/SimpleTypst.Pdf.Tests.csproj" />
+</Solution>

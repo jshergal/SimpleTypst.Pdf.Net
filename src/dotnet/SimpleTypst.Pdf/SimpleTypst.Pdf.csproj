@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SimpleTypst.Pdf</AssemblyName>
+    <RootNamespace>SimpleTypst.Pdf</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <_NativeTargetDir Condition="'$(Configuration)' == 'Release' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
+    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\debug')">$(MSBuildThisFileDirectory)..\..\native\target\debug</_NativeTargetDir>
+    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_NativeTargetDir)' != ''">
+    <None Include="$(_NativeTargetDir)\libsimple_typst_pdf.so"
+          Condition="Exists('$(_NativeTargetDir)\libsimple_typst_pdf.so')"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="libsimple_typst_pdf.so" />
+    <None Include="$(_NativeTargetDir)\simple_typst_pdf.dll"
+          Condition="Exists('$(_NativeTargetDir)\simple_typst_pdf.dll')"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="simple_typst_pdf.dll" />
+    <None Include="$(_NativeTargetDir)\libsimple_typst_pdf.dylib"
+          Condition="Exists('$(_NativeTargetDir)\libsimple_typst_pdf.dylib')"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="libsimple_typst_pdf.dylib" />
+  </ItemGroup>
+
+</Project>
