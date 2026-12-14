@@ -93,11 +93,11 @@ public sealed class TypstPdfCompiler : IDisposable
                     nameof(options));
 
             var utf8 = GC.AllocateUninitializedArray<byte>(Encoding.UTF8.GetMaxByteCount(path.Length), true);
-            var len = (nuint)Encoding.UTF8.GetBytes(path, utf8);
+            var length = (nuint)Encoding.UTF8.GetBytes(path, utf8);
             slices[i] = new NativeMethods.TypstUtf8Slice
             (
-                (byte*)Unsafe.AsPointer(ref utf8[0]),
-                len
+                ptr: (byte*)Unsafe.AsPointer(ref utf8[0]),
+                len: length
             );
         }
 
