@@ -15,3 +15,9 @@ typst = "0.15.1"
 typst-kit = { version = "0.15.1", features = ["scan-fonts", "embedded-fonts", "datetime"] }
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"
+opt-level = "z"
