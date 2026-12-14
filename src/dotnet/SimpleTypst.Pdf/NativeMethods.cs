@@ -7,10 +7,10 @@ internal static unsafe partial class NativeMethods
     private const string LibraryName = "simple_typst_pdf";
 
     [StructLayout(LayoutKind.Sequential)]
-    internal struct TypstUtf8Slice
+    internal readonly struct TypstUtf8Slice(byte* ptr, nuint len)
     {
-        public byte* Ptr;
-        public nuint Len;
+        public readonly byte* Ptr = ptr;
+        public readonly nuint Len = len;
     }
 
     [StructLayout(LayoutKind.Sequential)]
