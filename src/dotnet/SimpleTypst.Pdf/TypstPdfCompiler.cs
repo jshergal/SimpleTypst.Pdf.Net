@@ -5,8 +5,8 @@ using System.Text;
 namespace SimpleTypst.Pdf;
 
 /// <summary>
-/// Compiles UTF-8 encoded Typst markup into PDF documents.
-/// Thread-safe for concurrent <see cref="Compile(byte[])"/> calls after construction.
+///     Compiles UTF-8 encoded Typst markup into PDF documents.
+///     Thread-safe for concurrent <see cref="Compile(ReadOnlySpan<byte>)"/> calls after construction.
 /// </summary>
 public sealed class TypstPdfCompiler : IDisposable
 {
@@ -14,8 +14,8 @@ public sealed class TypstPdfCompiler : IDisposable
     private bool _disposed;
 
     /// <summary>
-    /// Initializes a new <see cref="TypstPdfCompiler"/> using default options
-    /// (system fonts and embedded fonts enabled).
+    ///     Initializes a new <see cref="TypstPdfCompiler" /> using default options
+    ///     (system fonts and embedded fonts enabled).
     /// </summary>
     public TypstPdfCompiler()
         : this(new TypstPdfOptions())
@@ -23,7 +23,7 @@ public sealed class TypstPdfCompiler : IDisposable
     }
 
     /// <summary>
-    /// Initializes a new <see cref="TypstPdfCompiler"/> with the specified font and engine options.
+    ///     Initializes a new <see cref="TypstPdfCompiler" /> with the specified font and engine options.
     /// </summary>
     public TypstPdfCompiler(TypstPdfOptions options)
     {
@@ -33,8 +33,13 @@ public sealed class TypstPdfCompiler : IDisposable
         _typstEngine = CreateEngineHandle(options);
     }
 
+    public void Dispose()
+    {
+        if (!Interlocked.Exchange(ref _disposed, true)) _typstEngine.Dispose();
+    }
+
     /// <summary>
-    /// Compiles a UTF-8 encoded Typst source span into PDF bytes.
+    ///     Compiles a UTF-8 encoded Typst source span into PDF bytes.
     /// </summary>
     public unsafe void Compile(ReadOnlySpan<byte> utf8Source, IBufferWriter<byte> destination)
     {
@@ -55,8 +60,8 @@ public sealed class TypstPdfCompiler : IDisposable
 
             if (status != (int)TypstErrorCode.Ok)
             {
-                string message = ReadUtf8Buffer(result.Error)
-                                 ?? $"Typst compilation failed with error code {status}.";
+                var message = ReadUtf8Buffer(result.Error)
+                              ?? $"Typst compilation failed with error code {status}.";
 
                 throw new TypstCompilationException((TypstErrorCode)status, message);
             }
@@ -73,36 +78,26 @@ public sealed class TypstPdfCompiler : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        if (!Interlocked.Exchange(ref _disposed, true))
-        {
-            _typstEngine.Dispose();
-        }
-    }
-
     private static unsafe TypstEngine CreateEngineHandle(TypstPdfOptions options)
     {
-        int pathCount = options.FontPaths.Count;
-        Span<NativeMethods.TypstUtf8Slice> slices = pathCount <= 128
+        var pathCount = options.FontPaths.Count;
+        var slices = pathCount <= 128
             ? stackalloc NativeMethods.TypstUtf8Slice[pathCount]
             : new NativeMethods.TypstUtf8Slice[pathCount];
 
-        for (int i = 0; i < pathCount; i++)
+        for (var i = 0; i < pathCount; i++)
         {
             var path = options.FontPaths[i].AsSpan();
             if (path.IsWhiteSpace())
-            {
                 throw new ArgumentException("FontPaths cannot be null, empty or whitespace only entries.",
                     nameof(options));
-            }
 
             var utf8 = GC.AllocateUninitializedArray<byte>(Encoding.UTF8.GetMaxByteCount(path.Length), true);
             var len = (nuint)Encoding.UTF8.GetBytes(path, utf8);
             slices[i] = new NativeMethods.TypstUtf8Slice
             (
-                ptr: (byte*)Unsafe.AsPointer(ref utf8[0]),
-                len: len
+                (byte*)Unsafe.AsPointer(ref utf8[0]),
+                len
             );
         }
 
@@ -124,8 +119,8 @@ public sealed class TypstPdfCompiler : IDisposable
 
             if (status != (int)TypstErrorCode.Ok || enginePtr == 0)
             {
-                string message = ReadUtf8Buffer(errorBuffer)
-                                 ?? $"Failed to initialize Typst engine (error code {status}).";
+                var message = ReadUtf8Buffer(errorBuffer)
+                              ?? $"Failed to initialize Typst engine (error code {status}).";
 
                 throw new TypstCompilationException((TypstErrorCode)status, message);
             }
@@ -140,10 +135,7 @@ public sealed class TypstPdfCompiler : IDisposable
 
     private static unsafe string? ReadUtf8Buffer(NativeMethods.TypstBuffer buffer)
     {
-        if (buffer.Ptr == null || buffer.Len == 0)
-        {
-            return null;
-        }
+        if (buffer.Ptr == null || buffer.Len == 0) return null;
 
         return Encoding.UTF8.GetString(buffer.Ptr, checked((int)buffer.Len));
     }
