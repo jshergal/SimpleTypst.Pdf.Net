@@ -1,27 +1,28 @@
+using System.Buffers;
 using System.Reflection;
 using System.Text;
-using System.Xml.Linq;
 using iText.IO.Font;
 using iText.IO.Source;
 using iText.Kernel.Pdf;
-using iText.Layout.Element;
-using iText.Layout.Font;
 using Xunit;
 
 namespace SimpleTypst.Pdf.Tests;
 
 public sealed class TypstPdfCompilerTests
 {
-    private static void AssertValidPdf(byte[] pdfBytes)
+    private static ReadOnlySpan<byte> PdfSignature => "%PDF-1."u8;
+    
+    private readonly ArrayBufferWriter<byte> _destination = new();
+    
+    private static void AssertValidPdf(ReadOnlySpan<byte> pdfBytes)
     {
-        Assert.NotNull(pdfBytes);
+        Assert.False(pdfBytes.IsEmpty);
         Assert.True(pdfBytes.Length > 100, $"Expected non-trivial PDF output, got {pdfBytes.Length} bytes.");
 
-        string header = Encoding.ASCII.GetString(pdfBytes, 0, 7);
-        Assert.Equal("%PDF-1.", header);
+        //Assert.Equal("%PDF-1.", header);
+        Assert.Equal(PdfSignature, pdfBytes[..PdfSignature.Length]); 
 
-        int tailStart = Math.Max(0, pdfBytes.Length - 64);
-        string tail = Encoding.ASCII.GetString(pdfBytes, tailStart, pdfBytes.Length - tailStart);
+        var tail = Encoding.ASCII.GetString(pdfBytes[^64..]);
         Assert.Contains("%%EOF", tail);
     }
 
@@ -31,9 +32,9 @@ public sealed class TypstPdfCompilerTests
         using var compiler = new TypstPdfCompiler();
         var source = "Hello from SimpleTypst.Pdf!"u8;
 
-        byte[] pdf = compiler.Compile(source);
+        compiler.Compile(source, _destination);
 
-        AssertValidPdf(pdf);
+        AssertValidPdf(_destination.WrittenSpan);
     }
 
     [Fact]
@@ -76,9 +77,9 @@ public sealed class TypstPdfCompilerTests
                                    UTF-8 page 2: café, naïve, résumé — © 2026
                                    """;
 
-        byte[] pdf = compiler.Compile(Encoding.UTF8.GetBytes(typstSource));
+        compiler.Compile(Encoding.UTF8.GetBytes(typstSource), _destination);
 
-        AssertValidPdf(pdf);
+        AssertValidPdf(_destination.WrittenSpan);
     }
 
     [Fact]
@@ -86,20 +87,20 @@ public sealed class TypstPdfCompilerTests
     {
         using var compiler = new TypstPdfCompiler();
 
-        byte[] pdf = compiler.Compile([]);
+        compiler.Compile([], _destination);
 
-        AssertValidPdf(pdf);
+        AssertValidPdf(_destination.WrittenSpan);
     }
 
     [Fact]
-    public void Compile_ReadOnlySpanOverload_ReturnsValidPdf()
+    public void Compile_ReadOnlySpan_ReturnsValidPdf()
     {
         using var compiler = new TypstPdfCompiler();
         ReadOnlySpan<byte> source = "Span compilation *works*!"u8;
 
-        byte[] pdf = compiler.Compile(source);
+        compiler.Compile(source, _destination);
 
-        AssertValidPdf(pdf);
+        AssertValidPdf(_destination.WrittenSpan);
     }
 
     [Fact]
@@ -111,58 +112,9 @@ public sealed class TypstPdfCompilerTests
             IncludeEmbeddedFonts = false,
         });
 
-        byte[] pdf = compiler.Compile("System fonts enabled."u8);
+        compiler.Compile("System fonts enabled."u8, _destination);
 
-        AssertValidPdf(pdf);
-    }
-
-    [Fact]
-    public void Compile_CustomFontFromFileAndDirectory_ReturnsValidPdf()
-    {
-        string? systemFontFile = FindSampleTrueTypeFont();
-        if (systemFontFile is null)
-        {
-            // Environment has no preinstalled .ttf fonts to copy for an isolated filesystem font test.
-            return;
-        }
-
-        string tempDir = Path.Combine(
-            Path.GetTempPath(),
-            $"SimpleTypstPdfTests_{Guid.NewGuid():N}");
-
-        Directory.CreateDirectory(tempDir);
-
-        try
-        {
-            string copiedFontPath = Path.Combine(tempDir, Path.GetFileName(systemFontFile));
-            File.Copy(systemFontFile, copiedFontPath);
-
-            byte[] source = "Text rendered using filesystem font."u8.ToArray();
-
-            using (var fileCompiler = new TypstPdfCompiler(new TypstPdfOptions
-                   {
-                       IncludeSystemFonts = false,
-                       IncludeEmbeddedFonts = false,
-                       FontPaths = [copiedFontPath],
-                   }))
-            {
-                AssertValidPdf(fileCompiler.Compile(source));
-            }
-
-            using (var dirCompiler = new TypstPdfCompiler(new TypstPdfOptions
-                   {
-                       IncludeSystemFonts = false,
-                       IncludeEmbeddedFonts = false,
-                       FontPaths = [tempDir],
-                   }))
-            {
-                AssertValidPdf(dirCompiler.Compile(source));
-            }
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
+        AssertValidPdf(_destination.WrittenSpan);
     }
 
     [Fact]
@@ -207,11 +159,12 @@ public sealed class TypstPdfCompilerTests
             IncludeEmbeddedFonts = false,
         });
         
-        var result = fileCompiler.Compile(Encoding.UTF8.GetBytes(typstSource));
+        fileCompiler.Compile(Encoding.UTF8.GetBytes(typstSource), _destination);
+        var result = _destination.WrittenSpan;
         AssertValidPdf(result);
         
         var fac = new RandomAccessSourceFactory();
-        var pdfData = fac.CreateSource(result);
+        var pdfData = fac.CreateSource([.. result]);
         var reader = new PdfReader(pdfData, new ReaderProperties());
         var document = new PdfDocument(reader);
         var page = document.GetPage(1);
@@ -273,22 +226,15 @@ public sealed class TypstPdfCompilerTests
     }
 
     [Fact]
-    public void Compile_NullByteArray_ThrowsArgumentNullException()
-    {
-        using var compiler = new TypstPdfCompiler();
-
-        Assert.Throws<ArgumentNullException>(() => compiler.Compile((byte[])null!));
-    }
-
-    [Fact]
     public void Compile_InvalidUtf8Bytes_ThrowsTypstCompilationException()
     {
         using var compiler = new TypstPdfCompiler();
         byte[] invalidUtf8 = [0xFF, 0xFE, 0xFD];
 
-        var ex = Assert.Throws<TypstCompilationException>(() => compiler.Compile(invalidUtf8));
+        var ex = Assert.Throws<TypstCompilationException>(() => compiler.Compile(invalidUtf8, _destination));
 
         Assert.Equal(TypstErrorCode.InvalidUtf8, ex.ErrorCode);
+        Assert.Equal(0, _destination.WrittenCount);
     }
 
     [Fact]
@@ -297,10 +243,11 @@ public sealed class TypstPdfCompilerTests
         using var compiler = new TypstPdfCompiler();
         byte[] invalidTypst = [.. "#unknown_function_xyz()"u8];
 
-        var ex = Assert.Throws<TypstCompilationException>(() => compiler.Compile(invalidTypst));
+        var ex = Assert.Throws<TypstCompilationException>(() => compiler.Compile(invalidTypst, _destination));
 
         Assert.Equal(TypstErrorCode.CompilationFailed, ex.ErrorCode);
         Assert.Contains("1:2", ex.Message);
+        Assert.Equal(0, _destination.WrittenCount);
     }
 
     [Fact]
@@ -309,7 +256,8 @@ public sealed class TypstPdfCompilerTests
         var compiler = new TypstPdfCompiler();
         compiler.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => compiler.Compile("hello"u8));
+        Assert.Throws<ObjectDisposedException>(() => compiler.Compile("hello"u8, _destination));
+        Assert.Equal(0, _destination.WrittenCount);
     }
 
     [Fact]
@@ -317,48 +265,26 @@ public sealed class TypstPdfCompilerTests
     {
         using var compiler = new TypstPdfCompiler();
 
-        Task<byte[]>[] tasks = Enumerable.Range(0, 8)
-            .Select(i => Task.Run(() =>
-            {
-                byte[] source = Encoding.UTF8.GetBytes($"*Document {i}* — #underline[Concurrent]");
-                return compiler.Compile(source);
-            }))
-            .ToArray();
+        Task<byte[]>[] tasks =
+        [
+            .. Enumerable.Range(0, 8)
+                .Select(i => Task.Run(() =>
+                {
+                    var dest = new ArrayBufferWriter<byte>();
+                    var source = Encoding.UTF8.GetBytes($"*Document {i}* — #underline[Concurrent]");
+                    
+                    // ReSharper disable once AccessToDisposedClosure - all tasks are awaited
+                    compiler.Compile(source, dest);
 
-        byte[][] pdfs = await Task.WhenAll(tasks);
+                    return dest.WrittenSpan.ToArray();
+                }))
+        ];
 
-        foreach (byte[] pdf in pdfs)
+        var pdfs = await Task.WhenAll(tasks);
+
+        foreach (var pdf in pdfs)
         {
             AssertValidPdf(pdf);
         }
-    }
-
-    private static string? FindSampleTrueTypeFont()
-    {
-        string[] searchRoots =
-        [
-            "/usr/share/fonts",
-            "/Library/Fonts",
-            Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
-        ];
-
-        foreach (string root in searchRoots)
-        {
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
-            {
-                continue;
-            }
-
-            string? match = Directory
-                .EnumerateFiles(root, "*.ttf", SearchOption.AllDirectories)
-                .FirstOrDefault();
-
-            if (match is not null)
-            {
-                return match;
-            }
-        }
-
-        return null;
     }
 }

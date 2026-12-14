@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -33,19 +34,9 @@ public sealed class TypstPdfCompiler : IDisposable
     }
 
     /// <summary>
-    /// Compiles a UTF-8 encoded Typst source byte array into PDF bytes.
-    /// </summary>
-    public byte[] Compile(byte[] utf8Source)
-    {
-        ArgumentNullException.ThrowIfNull(utf8Source);
-        
-        return Compile(utf8Source.AsSpan());
-    }
-
-    /// <summary>
     /// Compiles a UTF-8 encoded Typst source span into PDF bytes.
     /// </summary>
-    public unsafe byte[] Compile(ReadOnlySpan<byte> utf8Source)
+    public unsafe void Compile(ReadOnlySpan<byte> utf8Source, IBufferWriter<byte> destination)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
@@ -70,12 +61,11 @@ public sealed class TypstPdfCompiler : IDisposable
                 throw new TypstCompilationException((TypstErrorCode)status, message);
             }
 
-            if (result.Pdf.Ptr == null || result.Pdf.Len == 0)
+            if (result.Pdf.Ptr is not null && result.Pdf.Len > 0)
             {
-                return [];
+                var resultSpan = new ReadOnlySpan<byte>(result.Pdf.Ptr, checked((int)result.Pdf.Len));
+                destination.Write(resultSpan);
             }
-
-            return new ReadOnlySpan<byte>(result.Pdf.Ptr, checked((int)result.Pdf.Len)).ToArray();
         }
         finally
         {
@@ -98,52 +88,54 @@ public sealed class TypstPdfCompiler : IDisposable
             ? stackalloc NativeMethods.TypstUtf8Slice[pathCount]
             : new NativeMethods.TypstUtf8Slice[pathCount];
 
-            for (int i = 0; i < pathCount; i++)
+        for (int i = 0; i < pathCount; i++)
+        {
+            var path = options.FontPaths[i].AsSpan();
+            if (path.IsWhiteSpace())
             {
-                var path = options.FontPaths[i].AsSpan();
-                if (path.IsWhiteSpace())
-                {
-                    throw new ArgumentException("FontPaths cannot be null, empty or whitespace only entries.", nameof(options));
-                }
-
-                var utf8 = GC.AllocateUninitializedArray<byte>(Encoding.UTF8.GetMaxByteCount(path.Length), true);
-                var len = (nuint)Encoding.UTF8.GetBytes(path, utf8);
-                slices[i] = new NativeMethods.TypstUtf8Slice
-                (
-                    ptr: (byte*)Unsafe.AsPointer(ref utf8[0]),
-                    len: len
-                );
+                throw new ArgumentException("FontPaths cannot be null, empty or whitespace only entries.",
+                    nameof(options));
             }
 
-            NativeMethods.TypstBuffer errorBuffer = default;
-            try
-            {
-                int status;
-                nint enginePtr;
-                fixed (NativeMethods.TypstUtf8Slice* slicesPtr = slices)
-                {
-                    status = NativeMethods.EngineCreate(
-                        options.IncludeSystemFonts,
-                        options.IncludeEmbeddedFonts,
-                        slicesPtr,
-                        (nuint)pathCount,
-                        out enginePtr,
-                        out errorBuffer);
-                }
+            var utf8 = GC.AllocateUninitializedArray<byte>(Encoding.UTF8.GetMaxByteCount(path.Length), true);
+            var len = (nuint)Encoding.UTF8.GetBytes(path, utf8);
+            slices[i] = new NativeMethods.TypstUtf8Slice
+            (
+                ptr: (byte*)Unsafe.AsPointer(ref utf8[0]),
+                len: len
+            );
+        }
 
-                if (status != (int)TypstErrorCode.Ok || enginePtr == 0)
-                {
-                    string message = ReadUtf8Buffer(errorBuffer)
-                        ?? $"Failed to initialize Typst engine (error code {status}).";
-                    throw new TypstCompilationException((TypstErrorCode)status, message);
-                }
-
-                return new TypstEngine(enginePtr);
-            }
-            finally
+        NativeMethods.TypstBuffer errorBuffer = default;
+        try
+        {
+            int status;
+            nint enginePtr;
+            fixed (NativeMethods.TypstUtf8Slice* slicesPtr = slices)
             {
-                NativeMethods.BufferFree(ref errorBuffer);
+                status = NativeMethods.EngineCreate(
+                    options.IncludeSystemFonts,
+                    options.IncludeEmbeddedFonts,
+                    slicesPtr,
+                    (nuint)pathCount,
+                    out enginePtr,
+                    out errorBuffer);
             }
+
+            if (status != (int)TypstErrorCode.Ok || enginePtr == 0)
+            {
+                string message = ReadUtf8Buffer(errorBuffer)
+                                 ?? $"Failed to initialize Typst engine (error code {status}).";
+
+                throw new TypstCompilationException((TypstErrorCode)status, message);
+            }
+
+            return new TypstEngine(enginePtr);
+        }
+        finally
+        {
+            NativeMethods.BufferFree(ref errorBuffer);
+        }
     }
 
     private static unsafe string? ReadUtf8Buffer(NativeMethods.TypstBuffer buffer)
