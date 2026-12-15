@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS ARM64
+            runner: macos-latest
+          - os: Windows x64
+            runner: windows-latest
+          - os: Linux x64
+            runner: ubuntu-latest
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build Rust library
+        working-directory: src/native
+        run: cargo build --locked
+
+      - name: Run Rust tests
+        working-directory: src/native
+        run: cargo test --locked
+
+      - name: Build .NET solution
+        working-directory: src/dotnet
+        run: dotnet build SimpleTypst.Pdf.Net.slnx --configuration Debug
+
+      - name: Run .NET tests
+        working-directory: src/dotnet
+        run: dotnet test SimpleTypst.Pdf.Net.slnx --configuration Debug --no-build
