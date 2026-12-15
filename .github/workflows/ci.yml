@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+  workflow_dispatch: 
 
 jobs:
   build-and-test:
@@ -19,7 +20,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
