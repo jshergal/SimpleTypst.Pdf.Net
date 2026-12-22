@@ -2,28 +2,65 @@ name: CI
 
 on:
   push:
-  workflow_dispatch: 
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build-and-test:
+  build-native:
+    name: Build and test ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          - os: macOS x64
+            rid: osx-x64
+            runner: macos-26-intel
+            native_file: libsimple_typst_pdf.dylib
           - os: macOS ARM64
+            rid: osx-arm64
             runner: macos-latest
+            native_file: libsimple_typst_pdf.dylib
           - os: Windows x64
+            rid: win-x64
             runner: windows-latest
+            native_file: simple_typst_pdf.dll
+          - os: Windows ARM64
+            rid: win-arm64
+            runner: windows-11-arm
+            native_file: simple_typst_pdf.dll
           - os: Linux x64
+            rid: linux-x64
             runner: ubuntu-latest
-    name: ${{ matrix.os }}
+            native_file: libsimple_typst_pdf.so
+          - os: Linux ARM64
+            rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            native_file: libsimple_typst_pdf.so
     runs-on: ${{ matrix.runner }}
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/native/target/
+          key: cargo-${{ matrix.rid }}-${{ hashFiles('src/native/Cargo.toml') }}
+          restore-keys: cargo-${{ matrix.rid }}-
 
       - name: Install .NET SDKs
         uses: actions/setup-dotnet@v6
@@ -34,7 +71,7 @@ jobs:
 
       - name: Build Rust library
         working-directory: src/native
-        run: cargo build --locked
+        run: cargo build --release --locked
 
       - name: Run Rust tests
         working-directory: src/native
@@ -47,3 +84,104 @@ jobs:
       - name: Run .NET tests
         working-directory: src/dotnet
         run: dotnet test SimpleTypst.Pdf.Net.slnx --configuration Debug --no-build
+
+      - name: Stage native release
+        shell: bash
+        run: |
+          destination="artifacts/native/${{ matrix.rid }}/native"
+          mkdir -p "$destination"
+          cp "src/native/target/release/${{ matrix.native_file }}" "$destination/"
+          test -s "$destination/${{ matrix.native_file }}"
+
+      - name: Upload native release
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/native/
+          if-no-files-found: error
+
+  package:
+    name: Pack NuGet package
+    needs: build-native
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Download native releases
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: artifacts/native
+          merge-multiple: true
+
+      - name: Pack library
+        run: dotnet pack src/dotnet/SimpleTypst.Pdf/SimpleTypst.Pdf.csproj --configuration Release --output artifacts/packages
+
+      - name: Inspect package contents
+        run: unzip -l artifacts/packages/SimpleTypst.Pdf.0.1.0.nupkg
+
+      - name: Upload NuGet package
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-package
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
+
+  package-smoke:
+    name: Consume package on ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS x64
+            rid: osx-x64
+            runner: macos-15-intel
+          - os: macOS ARM64
+            rid: osx-arm64
+            runner: macos-15
+          - os: Windows x64
+            rid: win-x64
+            runner: windows-latest
+          - os: Windows ARM64
+            rid: win-arm64
+            runner: windows-11-arm
+          - os: Linux x64
+            rid: linux-x64
+            runner: ubuntu-22.04
+          - os: Linux ARM64
+            rid: linux-arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download NuGet package
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-package
+          path: artifacts/packages
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build portable package consumer
+        run: |
+          dotnet restore src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --source artifacts/packages --source https://api.nuget.org/v3/index.json
+          dotnet build src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --configuration Release --no-restore
+
+      - name: Run RID-specific package consumer
+        run: |
+          dotnet restore src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --runtime ${{ matrix.rid }} --source artifacts/packages --source https://api.nuget.org/v3/index.json
+          dotnet run --project src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --configuration Release --runtime ${{ matrix.rid }} --no-restore

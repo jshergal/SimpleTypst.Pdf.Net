@@ -1,0 +1,281 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: write
+
+jobs:
+  validate-tag:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - name: Validate tag format
+        id: version
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Release tags must match vX.X.X (for example, v1.2.3)." >&2
+            exit 1
+          fi
+          echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  build-native:
+    name: Build and test ${{ matrix.os }}
+    needs: validate-tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS x64
+            rid: osx-x64
+            runner: macos-26-intel
+            native_file: libsimple_typst_pdf.dylib
+          - os: macOS ARM64
+            rid: osx-arm64
+            runner: macos-latest
+            native_file: libsimple_typst_pdf.dylib
+          - os: Windows x64
+            rid: win-x64
+            runner: windows-latest
+            native_file: simple_typst_pdf.dll
+          - os: Windows ARM64
+            rid: win-arm64
+            runner: windows-11-arm
+            native_file: simple_typst_pdf.dll
+          - os: Linux x64
+            rid: linux-x64
+            runner: ubuntu-latest
+            native_file: libsimple_typst_pdf.so
+          - os: Linux ARM64
+            rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            native_file: libsimple_typst_pdf.so
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/native/target/
+          key: cargo-${{ matrix.rid }}-${{ hashFiles('src/native/Cargo.toml') }}
+          restore-keys: cargo-${{ matrix.rid }}-
+
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build Rust library
+        working-directory: src/native
+        run: cargo build --release --locked
+
+      - name: Run Rust tests
+        working-directory: src/native
+        run: cargo test --locked
+
+      - name: Build .NET solution
+        working-directory: src/dotnet
+        run: dotnet build SimpleTypst.Pdf.Net.slnx --configuration Debug
+
+      - name: Run .NET tests
+        working-directory: src/dotnet
+        run: dotnet test SimpleTypst.Pdf.Net.slnx --configuration Debug --no-build
+
+      - name: Stage native release
+        shell: bash
+        run: |
+          destination="artifacts/native/${{ matrix.rid }}/native"
+          mkdir -p "$destination"
+          cp "src/native/target/release/${{ matrix.native_file }}" "$destination/"
+          test -s "$destination/${{ matrix.native_file }}"
+
+      - name: Upload native release
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/native/
+          if-no-files-found: error
+
+  package:
+    name: Pack and smoke-test NuGet package
+    needs: [validate-tag, build-native]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Download native releases
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: artifacts/native
+          merge-multiple: true
+
+      - name: Verify native releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s artifacts/native/osx-x64/native/libsimple_typst_pdf.dylib
+          test -s artifacts/native/osx-arm64/native/libsimple_typst_pdf.dylib
+          test -s artifacts/native/win-x64/native/simple_typst_pdf.dll
+          test -s artifacts/native/win-arm64/native/simple_typst_pdf.dll
+          test -s artifacts/native/linux-x64/native/libsimple_typst_pdf.so
+          test -s artifacts/native/linux-arm64/native/libsimple_typst_pdf.so
+
+      - name: Pack library
+        run: dotnet pack src/dotnet/SimpleTypst.Pdf/SimpleTypst.Pdf.csproj --configuration Release --output artifacts/packages -p:Version=${{ needs.validate-tag.outputs.version }}
+
+      - name: Inspect package contents
+        run: unzip -l "artifacts/packages/SimpleTypst.Pdf.${{ needs.validate-tag.outputs.version }}.nupkg"
+
+      - name: Upload NuGet package
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-package
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
+
+  package-smoke:
+    name: Consume package on ${{ matrix.os }}
+    needs: [validate-tag, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS x64
+            rid: osx-x64
+            runner: macos-15-intel
+          - os: macOS ARM64
+            rid: osx-arm64
+            runner: macos-15
+          - os: Windows x64
+            rid: win-x64
+            runner: windows-latest
+          - os: Windows ARM64
+            rid: win-arm64
+            runner: windows-11-arm
+          - os: Linux x64
+            rid: linux-x64
+            runner: ubuntu-22.04
+          - os: Linux ARM64
+            rid: linux-arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download NuGet package
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-package
+          path: artifacts/packages
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build portable package consumer
+        run: |
+          dotnet restore src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj -p:PackageVersion=${{ needs.validate-tag.outputs.version }} --source artifacts/packages --source https://api.nuget.org/v3/index.json
+          dotnet build src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --configuration Release --no-restore -p:PackageVersion=${{ needs.validate-tag.outputs.version }}
+
+      - name: Run RID-specific package consumer
+        run: |
+          dotnet restore src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --runtime ${{ matrix.rid }} -p:PackageVersion=${{ needs.validate-tag.outputs.version }} --source artifacts/packages --source https://api.nuget.org/v3/index.json
+          dotnet run --project src/dotnet/SimpleTypst.Pdf.PackageSmoke/SimpleTypst.Pdf.PackageSmoke.csproj --configuration Release --runtime ${{ matrix.rid }} --no-restore -p:PackageVersion=${{ needs.validate-tag.outputs.version }}
+
+  publish:
+    name: Publish NuGet package and GitHub release
+    needs: [validate-tag, build-native, package, package-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Download native releases
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: artifacts/native
+          merge-multiple: true
+
+      - name: Download NuGet package
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-package
+          path: artifacts/packages
+
+      - name: Prepare platform release archives
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/release
+          for rid in osx-x64 osx-arm64 win-x64 win-arm64 linux-x64 linux-arm64; do
+            tar -C "artifacts/native/$rid" -czf "artifacts/release/SimpleTypst.Pdf-${VERSION}-${rid}.tar.gz" native
+          done
+          cp "artifacts/packages/SimpleTypst.Pdf.${VERSION}.nupkg" artifacts/release/
+
+      - name: NuGet login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{secrets.NUGET_USER}}
+
+      - name: Publish package to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [[ -z "$NUGET_API_KEY" ]]; then
+            echo "The NUGET_API_KEY repository secret is required to publish releases." >&2
+            exit 1
+          fi
+          dotnet nuget push "artifacts/packages/SimpleTypst.Pdf.${{ needs.validate-tag.outputs.version }}.nupkg" --api-key ${{steps.login.outputs.NUGET_API_KEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" artifacts/release/* --title "SimpleTypst.Pdf ${{ github.ref_name }}" --generate-notes
+
+
+
+

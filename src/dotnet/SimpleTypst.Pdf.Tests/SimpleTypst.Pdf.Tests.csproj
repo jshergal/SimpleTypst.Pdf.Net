@@ -5,11 +5,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.Buffers" />
+    <Using Include="System.Text" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="itext" Version="9.8.1.1" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />

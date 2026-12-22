@@ -8,9 +8,17 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>SimpleTypst.Pdf</AssemblyName>
     <RootNamespace>SimpleTypst.Pdf</RootNamespace>
+    <PackageId>SimpleTypst.Pdf</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Jeff Shergalis and SimpleTypst.Pdf.Net contributors</Authors>
+    <Description>.NET bindings for Typst that compile Typst documents to PDF.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>Typst;PDF;native</PackageTags>
   </PropertyGroup>
 
   <PropertyGroup>
+    <_NativePackageRoot>$(MSBuildThisFileDirectory)../../../artifacts/native/</_NativePackageRoot>
     <_NativeTargetDir Condition="'$(Configuration)' == 'Release' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
     <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\debug')">$(MSBuildThisFileDirectory)..\..\native\target\debug</_NativeTargetDir>
     <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
@@ -30,5 +38,50 @@
           CopyToOutputDirectory="PreserveNewest"
           Link="libsimple_typst_pdf.dylib" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../../README.md"
+          Pack="true"
+          PackagePath="README.md" />
+    <None Include="$(_NativePackageRoot)osx-x64/native/libsimple_typst_pdf.dylib"
+          Pack="true"
+          PackagePath="runtimes/osx-x64/native/libsimple_typst_pdf.dylib"
+          Visible="false" />
+    <None Include="$(_NativePackageRoot)osx-arm64/native/libsimple_typst_pdf.dylib"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/libsimple_typst_pdf.dylib"
+          Visible="false" />
+    <None Include="$(_NativePackageRoot)win-x64/native/simple_typst_pdf.dll"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/simple_typst_pdf.dll"
+          Visible="false" />
+    <None Include="$(_NativePackageRoot)win-arm64/native/simple_typst_pdf.dll"
+          Pack="true"
+          PackagePath="runtimes/win-arm64/native/simple_typst_pdf.dll"
+          Visible="false" />
+    <None Include="$(_NativePackageRoot)linux-x64/native/libsimple_typst_pdf.so"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native/libsimple_typst_pdf.so"
+          Visible="false" />
+    <None Include="$(_NativePackageRoot)linux-arm64/native/libsimple_typst_pdf.so"
+          Pack="true"
+          PackagePath="runtimes/linux-arm64/native/libsimple_typst_pdf.so"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="ValidateNativeAssetsForPack" BeforeTargets="_GetPackageFiles">
+    <Error Condition="!Exists('$(_NativePackageRoot)osx-x64/native/libsimple_typst_pdf.dylib')"
+           Text="Cannot pack SimpleTypst.Pdf: missing osx-x64 native release at $(_NativePackageRoot)osx-x64/native/libsimple_typst_pdf.dylib." />
+    <Error Condition="!Exists('$(_NativePackageRoot)osx-arm64/native/libsimple_typst_pdf.dylib')"
+           Text="Cannot pack SimpleTypst.Pdf: missing osx-arm64 native release at $(_NativePackageRoot)osx-arm64/native/libsimple_typst_pdf.dylib." />
+    <Error Condition="!Exists('$(_NativePackageRoot)win-x64/native/simple_typst_pdf.dll')"
+           Text="Cannot pack SimpleTypst.Pdf: missing win-x64 native release at $(_NativePackageRoot)win-x64/native/simple_typst_pdf.dll." />
+    <Error Condition="!Exists('$(_NativePackageRoot)win-arm64/native/simple_typst_pdf.dll')"
+           Text="Cannot pack SimpleTypst.Pdf: missing win-arm64 native release at $(_NativePackageRoot)win-arm64/native/simple_typst_pdf.dll." />
+    <Error Condition="!Exists('$(_NativePackageRoot)linux-x64/native/libsimple_typst_pdf.so')"
+           Text="Cannot pack SimpleTypst.Pdf: missing linux-x64 native release at $(_NativePackageRoot)linux-x64/native/libsimple_typst_pdf.so." />
+    <Error Condition="!Exists('$(_NativePackageRoot)linux-arm64/native/libsimple_typst_pdf.so')"
+           Text="Cannot pack SimpleTypst.Pdf: missing linux-arm64 native release at $(_NativePackageRoot)linux-arm64/native/libsimple_typst_pdf.so." />
+  </Target>
 
 </Project>
