@@ -19,9 +19,14 @@
 
   <PropertyGroup>
     <_NativePackageRoot>$(MSBuildThisFileDirectory)../../../artifacts/native/</_NativePackageRoot>
-    <_NativeTargetDir Condition="'$(Configuration)' == 'Release' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
-    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\debug')">$(MSBuildThisFileDirectory)..\..\native\target\debug</_NativeTargetDir>
-    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\native\target\release')">$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeTargetDir>
+    <_NativeLibraryFileName Condition="$([MSBuild]::IsOSPlatform('Windows'))">simple_typst_pdf.dll</_NativeLibraryFileName>
+    <_NativeLibraryFileName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libsimple_typst_pdf.dylib</_NativeLibraryFileName>
+    <_NativeLibraryFileName Condition="'$(_NativeLibraryFileName)' == ''">libsimple_typst_pdf.so</_NativeLibraryFileName>
+    <_NativeDebugTargetDir>$(MSBuildThisFileDirectory)..\..\native\target\debug</_NativeDebugTargetDir>
+    <_NativeReleaseTargetDir>$(MSBuildThisFileDirectory)..\..\native\target\release</_NativeReleaseTargetDir>
+    <_NativeTargetDir Condition="'$(Configuration)' == 'Release' and Exists('$(_NativeReleaseTargetDir)\$(_NativeLibraryFileName)')">$(_NativeReleaseTargetDir)</_NativeTargetDir>
+    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(_NativeDebugTargetDir)\$(_NativeLibraryFileName)')">$(_NativeDebugTargetDir)</_NativeTargetDir>
+    <_NativeTargetDir Condition="'$(_NativeTargetDir)' == '' and Exists('$(_NativeReleaseTargetDir)\$(_NativeLibraryFileName)')">$(_NativeReleaseTargetDir)</_NativeTargetDir>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_NativeTargetDir)' != ''">
